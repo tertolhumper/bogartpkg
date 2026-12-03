@@ -84,7 +84,7 @@ install -m 755 bogartpkgv4 /usr/sbin/bogartpkg
 
 ```
 ## bogartpkg conf 
-Total confs : 480
+Total confs : 490
 
 Directory
 ```
