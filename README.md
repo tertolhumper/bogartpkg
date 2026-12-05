@@ -77,10 +77,10 @@ Package builder & installer. Supports autotools, cmake, meson, cargo,
 and custom build types. Tracks installed files via porg with 3-URL
 fallback downloads and automatic dependency graph updates on install.
 
-Stable: bogartpkgv4
+Stable: bogartpkgv6
 
 ``` 
-install -m 755 bogartpkgv4 /usr/sbin/bogartpkg
+install -m 755 bogartpkgv6 /usr/sbin/bogartpkg
 
 ```
 ## bogartpkg conf 
