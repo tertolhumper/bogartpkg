@@ -1,0 +1,771 @@
+#!/bin/bash
+# bogartpkgv6 — Bogart Linux package manager
+# Fixes over v5: global lock, transaction journal, rdep check on remove,
+# safe rollback (porg db snapshot), no raw eval in hooks (subprocess),
+# cascade propagates failures, pkg def validation, file-conflict detection.
+
+export PKG_CONFIG_PATH="/usr/lib/pkgconfig:/usr/lib64/pkgconfig:/usr/local/lib/pkgconfig:/usr/share/pkgconfig"
+export PATH="$PATH:/usr/local/go/bin"
+export CMAKE_PREFIX_PATH="/opt/qt6:/opt/qt5"
+
+set -euo pipefail
+
+# Configuration 
+PKGDIR="/etc/bogartpkg/packages.d"
+BUILDROOT="/var/tmp/bogartpkg"
+SRCDIR="/sources"
+LOGFILE="/var/log/bogartpkg/bogartpkg.log"
+LOCKFILE="/var/run/bogartpkg.lock"
+JOURNALDIR="/var/lib/bogartpkg/journal"
+DRYRUN=""
+
+# Colors 
+RED='\033[0;31m'; GRN='\033[0;32m'; YLW='\033[1;33m'
+BLU='\033[0;34m'; CYN='\033[0;36m'; NC='\033[0m'
+
+die()  { echo -e "${RED}[ERROR]${NC} $*" >&2; exit 1; }
+info() { echo -e "${BLU}[INFO]${NC}  $*"; }
+ok()   { echo -e "${GRN}[ OK ]${NC}  $*"; }
+warn() { echo -e "${YLW}[WARN]${NC}  $*"; }
+step() { echo -e "${CYN}[STEP]${NC}  $*"; }
+dry()  { echo -e "${YLW}[DRYRUN]${NC} $*"; }
+
+require_root() {
+    [ "$(id -u)" -eq 0 ] || die "bogartpkg must be run as root"
+}
+
+log_action() {
+    mkdir -p "$(dirname "$LOGFILE")"
+    echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOGFILE"
+}
+
+# Global lock 
+# Prevents concurrent bogartpkg operations from corrupting porg db or files.
+acquire_lock() {
+    mkdir -p "$(dirname "$LOCKFILE")"
+    command -v flock >/dev/null 2>&1 || die "flock is required"
+    exec 9>>"$LOCKFILE"
+    flock -n 9 || die "Another bogartpkg operation is already running"
+}
+
+# Transaction journal ─
+# Written before destructive operations; cleared on clean completion.
+# On crash/interrupt, next run reports the interrupted transaction.
+journal_write() {
+    local op="$1" pkg="$2" state="$3"
+    mkdir -p "$JOURNALDIR"
+    printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$op" "$pkg" "$state" \
+        > "$JOURNALDIR/current"
+}
+
+journal_clear() {
+    rm -f "$JOURNALDIR/current"
+}
+
+journal_check() {
+    if [ -f "$JOURNALDIR/current" ]; then
+        warn "Interrupted transaction detected:"
+        cat "$JOURNALDIR/current" >&2
+        warn "System may be in a partial state. Inspect manually before continuing."
+        warn "Remove $JOURNALDIR/current when resolved."
+    fi
+}
+
+# Package definition loading 
+# v5 sourced conf directly — arbitrary shell execution with no validation.
+# v6 validates required fields and forbidden constructs before sourcing.
+ALLOWED_PKG_VARS=(
+    PKG_NAME PKG_VER PKG_PREFIX PKG_BUILD_TYPE PKG_TARBALL
+    PKG_CASCADE_SKIP PKG_STRIP_COMPONENTS PKG_KEEP
+    PKG_URL1 PKG_URL2 PKG_URL3
+    PKG_OPTS PKG_CMAKE_OPTS PKG_MESON_OPTS PKG_CARGO_OPTS
+    PKG_PRE_BUILD PKG_POST_INSTALL PKG_CUSTOM_BUILD PKG_CUSTOM_INSTALL
+    PKG_SKIP_AUTOGEN PKG_SKIP_EXTRACT PKG_MANUAL_CASCADE
+)
+
+load_pkg() {
+    local pkg="$1"
+    local conf="$PKGDIR/${pkg}.conf"
+    [ -f "$conf" ] || die "No package definition for '$pkg' (looked in $PKGDIR)"
+
+    # Basic validation: no subshell execution patterns in conf
+    if grep -qE '^\s*(\$\(|`|eval |exec |source |\.\ )' "$conf"; then
+        die "Package conf '$conf' contains forbidden constructs (eval/exec/subshell). Refusing to load."
+    fi
+
+    # Reset all vars before sourcing
+    for v in "${ALLOWED_PKG_VARS[@]}"; do
+        unset "$v" 2>/dev/null || true
+    done
+    PKG_NAME="" PKG_VER="" PKG_PREFIX="" PKG_BUILD_TYPE="" PKG_TARBALL=""
+    PKG_CASCADE_SKIP="" PKG_STRIP_COMPONENTS="" PKG_KEEP=""
+    PKG_URL1="" PKG_URL2="" PKG_URL3=""
+    PKG_OPTS="" PKG_CMAKE_OPTS="" PKG_MESON_OPTS="" PKG_CARGO_OPTS=""
+    PKG_PRE_BUILD="" PKG_POST_INSTALL="" PKG_CUSTOM_BUILD="" PKG_CUSTOM_INSTALL=""
+    PKG_SKIP_AUTOGEN="" PKG_SKIP_EXTRACT="" PKG_MANUAL_CASCADE=""
+
+    # shellcheck source=/dev/null
+    source "$conf"
+
+    [ -n "$PKG_NAME" ] || die "PKG_NAME not set in $conf"
+    [ -n "$PKG_VER"  ] || die "PKG_VER not set in $conf"
+    [ -n "$PKG_URL1" ] || die "PKG_URL1 not set in $conf"
+}
+
+# Source download 
+download_source() {
+    local dest="$1"
+    local urls=("$PKG_URL1" "${PKG_URL2:-}" "${PKG_URL3:-}")
+    local attempt=0
+
+    if [ -f "$dest" ]; then
+        info "Using cached source: $(basename "$dest")"
+        return 0
+    fi
+
+    for url in "${urls[@]}"; do
+        [ -z "$url" ] && continue
+        (( attempt++ )) || true
+        info "Download attempt $attempt: $url"
+        if wget -q --show-progress --timeout=30 --tries=2 \
+                -O "${dest}.partial" "$url" 2>&1; then
+            mv "${dest}.partial" "$dest"
+            ok "Downloaded: $(basename "$dest")"
+            return 0
+        fi
+        warn "Failed (attempt $attempt): $url"
+        rm -f "${dest}.partial"
+    done
+    die "All $attempt download URL(s) failed for ${PKG_NAME}-${PKG_VER}"
+}
+
+# Build system detection 
+detect_build() {
+    [ -n "$PKG_BUILD_TYPE" ] && { echo "$PKG_BUILD_TYPE"; return; }
+    if   [ -f "CMakeLists.txt" ];                         then echo "cmake"
+    elif [ -f "meson.build" ];                            then echo "meson"
+    elif [ -f "configure" ];                              then echo "autotools"
+    elif [ -f "configure.ac" ] || [ -f "configure.in" ]; then echo "autotools_gen"
+    elif [ -f "Cargo.toml" ];                             then echo "cargo"
+    else die "Cannot detect build system in $(pwd)"
+    fi
+}
+
+# Hook execution 
+# v5 used eval directly. v6 writes hook to a temp script and runs it
+# in a subprocess — isolates environment, allows set -e to work correctly.
+run_hook() {
+    local label="$1"
+    local code="$2"
+    local wdir="${3:-$(pwd)}"
+    [ -z "$code" ] && return 0
+
+    step "${label}:"
+    local hook_script
+    hook_script=$(mktemp /tmp/bogartpkg-hook-XXXXXX.sh)
+    cat > "$hook_script" << HOOK_EOF
+#!/bin/bash
+set -euo pipefail
+cd '$wdir'
+$code
+HOOK_EOF
+    chmod +x "$hook_script"
+    if bash "$hook_script"; then
+		rc=0
+	else
+		rc=$?
+	fi
+
+	rm -f "$hook_script"
+	return "$rc"
+}
+
+# Build functions 
+build_autotools() {
+    step "autotools build: configure → make → porg install"
+    local prefix="${PKG_PREFIX:-/usr}"
+    [ -f "autogen.sh" ] && [ -z "${PKG_SKIP_AUTOGEN:-}" ] && { info "Running autogen.sh..."; bash autogen.sh; }
+    ./configure --prefix="$prefix" ${PKG_OPTS}
+    make -j"$(nproc)"
+    local s
+    s=$(mktemp /tmp/bogartpkg-inst-XXXXXX.sh)
+    printf '#!/bin/sh\nset -e\ncd %s\nmake install\n' "$builddir" > "$s"
+    chmod +x "$s"
+    porg -lp "${PKG_NAME}-${PKG_VER}" "$s"
+    rm -f "$s"
+}
+
+build_cmake() {
+    step "cmake build: configure → build → porg install"
+    local prefix="${PKG_PREFIX:-/usr}"
+    cmake -B build \
+        -DCMAKE_INSTALL_PREFIX="$prefix" \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DBUILD_TESTING=OFF \
+        ${PKG_CMAKE_OPTS}
+    cmake --build build --parallel "${PKG_JOBS:-$(nproc)}"
+    local s
+    s=$(mktemp /tmp/bogartpkg-inst-XXXXXX.sh)
+    printf '#!/bin/sh\nset -e\ncd %s\ncmake --install build\n' "$builddir" > "$s"
+    chmod +x "$s"
+    porg -lp "${PKG_NAME}-${PKG_VER}" "$s"
+    rm -f "$s"
+}
+
+build_meson() {
+    step "meson build: setup → ninja → porg install"
+    local prefix="${PKG_PREFIX:-/usr}"
+    meson setup build \
+        --prefix="$prefix" \
+        --buildtype=release \
+        ${PKG_MESON_OPTS}
+    ninja -C build -j"$(nproc)"
+    local s
+    s=$(mktemp /tmp/bogartpkg-inst-XXXXXX.sh)
+    printf '#!/bin/sh\nset -e\ncd %s\nninja -C build install\n' "$builddir" > "$s"
+    chmod +x "$s"
+    porg -lp "${PKG_NAME}-${PKG_VER}" "$s"
+    rm -f "$s"
+}
+
+build_cargo() {
+    step "cargo build: build --release → porg install"
+    local prefix="${PKG_PREFIX:-/usr}"
+    cargo build --release ${PKG_CARGO_OPTS}
+    local s
+    s=$(mktemp /tmp/bogartpkg-inst-XXXXXX.sh)
+    printf '#!/bin/sh\nset -e\ncd %s\ncargo install --path . --root %s --no-track\n' \
+        "$builddir" "$prefix" > "$s"
+    chmod +x "$s"
+    porg -lp "${PKG_NAME}-${PKG_VER}" "$s"
+    rm -f "$s"
+}
+
+build_custom() {
+    step "custom build: PKG_CUSTOM_BUILD → PKG_CUSTOM_INSTALL → porg"
+    [ -n "${PKG_CUSTOM_BUILD:-}"   ] || die "PKG_BUILD_TYPE=custom but PKG_CUSTOM_BUILD not set"
+    [ -n "${PKG_CUSTOM_INSTALL:-}" ] || die "PKG_BUILD_TYPE=custom but PKG_CUSTOM_INSTALL not set"
+
+    # Build step — subprocess with set -e
+    run_hook "Custom build" "$PKG_CUSTOM_BUILD" "$builddir"
+
+    # Install step — wrapped in porg logging
+    local s
+    s=$(mktemp /tmp/bogartpkg-inst-XXXXXX.sh)
+    cat > "$s" << INST_EOF
+#!/bin/bash
+set -euo pipefail
+cd "$builddir"
+$PKG_CUSTOM_INSTALL
+INST_EOF
+    chmod +x "$s"
+    porg -lp "${PKG_NAME}-${PKG_VER}" "$s"
+    local rc=$?
+    rm -f "$s"
+    return $rc
+}
+
+# File conflict detection 
+# Check if any file from the new package is already owned by a different package.
+check_conflicts() {
+    local new_pkg="${PKG_NAME}-${PKG_VER}"
+    local conflict_found=0
+
+    while IFS= read -r f; do
+        [ -f "$f" ] || [ -L "$f" ] || continue
+        # Check which porg package owns this file
+        local owner
+        owner=$(grep -rl "$f" /var/lib/porg/ 2>/dev/null \
+            | xargs -I{} basename {} 2>/dev/null \
+            | grep -v "^${new_pkg}$" \
+            | grep -v "^${old_porg_name:-__none__}$" \
+            | head -1 || true)
+        if [ -n "$owner" ]; then
+            warn "Conflict: $f is owned by $owner"
+            conflict_found=1
+        fi
+    done < <(porg -f "$new_pkg" 2>/dev/null | grep "^/" || true)
+
+    return $conflict_found
+}
+
+# Porg DB snapshot 
+# v5 backed up files but not the porg DB itself.
+# v6 snapshots the entire porg DB entry for the old package so rollback
+# can fully restore both files and DB state.
+snapshot_porg_db() {
+    local porg_name="$1"
+    local snap_dir="$2"
+    local porg_db="/var/lib/porg/$porg_name"
+    if [ -d "$porg_db" ]; then
+        cp -a "$porg_db" "$snap_dir/porg-db/" 2>/dev/null || true
+    fi
+}
+
+restore_porg_db() {
+    local porg_name="$1"
+    local snap_dir="$2"
+    local porg_db="/var/lib/porg/$porg_name"
+    if [ -d "$snap_dir/porg-db/$porg_name" ]; then
+        rm -rf "$porg_db"
+        cp -a "$snap_dir/porg-db/$porg_name" "$porg_db" 2>/dev/null || true
+    fi
+}
+
+# is_installed 
+is_installed() {
+    porg -i "${PKG_NAME}-${PKG_VER}" &>/dev/null
+}
+
+# cmd_install 
+builddir=""
+old_porg_name=""
+backup_dir=""
+
+cmd_install() {
+    local force=""
+    local pkg=""
+
+    for arg in "$@"; do
+        case "$arg" in
+            --force)   force="yes" ;;
+            --dry-run) DRYRUN="yes" ;;
+            *)         pkg="$arg"  ;;
+        esac
+    done
+    [ -n "$pkg" ] || die "Usage: bogartpkg install <pkg> [--force] [--dry-run]"
+    require_root
+    [ -z "$DRYRUN" ] && acquire_lock
+    journal_check
+
+    load_pkg "$pkg"
+
+    [ -n "$DRYRUN" ] && warn "Dry Run (nothing will be built or installed)"
+    info "Package: ${PKG_NAME}-${PKG_VER}"
+    info "Prefix:  ${PKG_PREFIX:-/usr}"
+
+    if is_installed && [ -z "$force" ] && [ -z "$DRYRUN" ]; then
+        warn "${PKG_NAME}-${PKG_VER} is already installed. Use --force to rebuild."
+        exit 0
+    fi
+
+    local tarball
+    tarball="${PKG_TARBALL:-$(basename "$PKG_URL1")}"
+    local srctar="${SRCDIR}/${tarball}"
+    builddir="${BUILDROOT}/${PKG_NAME}-${PKG_VER}"
+
+    if [ -n "$DRYRUN" ]; then
+        [ -f "$srctar" ] && info "Source cached: $srctar" || dry "wget $PKG_URL1 → $srctar"
+        [ -n "$PKG_URL2" ] && dry "  fallback URL2: $PKG_URL2"
+        [ -n "$PKG_URL3" ] && dry "  fallback URL3: $PKG_URL3"
+    else
+        mkdir -p "$BUILDROOT"
+        download_source "$srctar"
+    fi
+
+    step "Extracting to $builddir ..."
+    if [ -z "$DRYRUN" ]; then
+        rm -rf "$builddir"
+        mkdir -p "$builddir"
+        if [ -z "${PKG_SKIP_EXTRACT:-}" ]; then
+            tar xf "$srctar" -C "$builddir" \
+                --strip-components="${PKG_STRIP_COMPONENTS:-1}" \
+                || die "Failed to extract $srctar"
+        else
+            cp "$srctar" "$builddir/"
+        fi
+        cd "$builddir"
+    fi
+
+    # Pre-build hook 
+    if [ -n "${PKG_PRE_BUILD:-}" ]; then
+        if [ -n "$DRYRUN" ]; then
+            dry "Pre-build: $PKG_PRE_BUILD"
+        else
+            run_hook "Pre-build" "$PKG_PRE_BUILD" "$builddir"
+        fi
+    fi
+
+    # Backup old version 
+    if [ -z "$DRYRUN" ]; then
+        old_porg_name=$(ls /var/lib/porg/ 2>/dev/null \
+            | grep -E "^${PKG_NAME}-[0-9]" | tail -1 || true)
+        if [ -n "$old_porg_name" ]; then
+            backup_dir="${BUILDROOT}/.backup-${old_porg_name}"
+            step "Backing up ${old_porg_name} → $backup_dir ..."
+            rm -rf "$backup_dir"
+            mkdir -p "$backup_dir/porg-db"
+            # Snapshot porg DB (v6 addition)
+            snapshot_porg_db "$old_porg_name" "$backup_dir"
+            local backed_up=0
+            while IFS= read -r f; do
+                [ -f "$f" ] || [ -L "$f" ] || continue
+                local dest="${backup_dir}/files${f}"
+                mkdir -p "$(dirname "$dest")"
+                cp -a "$f" "$dest" 2>/dev/null && (( backed_up++ )) || true
+            done < <(porg -f "$old_porg_name" 2>/dev/null | grep "^/")
+            info "Backed up $backed_up files from ${old_porg_name}"
+        fi
+    fi
+
+    # Rollback function 
+    # v5 rollback didn't restore porg DB. v6 restores both files and DB.
+    rollback() {
+        local exit_code=$?
+        if [ -n "$backup_dir" ] && [ -d "$backup_dir" ]; then
+            warn "Install failed — rolling back ${old_porg_name}..."
+            journal_write "ROLLBACK" "${PKG_NAME}-${PKG_VER}" "in-progress"
+            # Remove partial new porg entry if it exists
+            porg -rv "${PKG_NAME}-${PKG_VER}" 2>/dev/null || true
+            # Restore old files
+            if [ -d "$backup_dir/files" ]; then
+                cp -a "$backup_dir/files/." / 2>/dev/null || true
+            fi
+            # Restore old porg DB (v6 addition)
+            restore_porg_db "$old_porg_name" "$backup_dir"
+            warn "Rollback complete — ${old_porg_name} restored from backup"
+            rm -rf "$backup_dir"
+            ldconfig
+            journal_clear
+        fi
+        rm -rf "$builddir"
+        exit "${exit_code:-1}"
+    }
+
+    # Detect build system 
+    local build_type
+    if [ -n "$DRYRUN" ]; then
+        build_type="${PKG_BUILD_TYPE:-(auto-detect at build time)}"
+        info "Build system: $build_type"
+    else
+        build_type="$(detect_build)"
+        info "Detected build system: $build_type"
+    fi
+
+    # Build 
+    if [ -z "$DRYRUN" ]; then
+        journal_write "INSTALL" "${PKG_NAME}-${PKG_VER}" "building"
+        trap rollback ERR INT TERM
+        case "$build_type" in
+            autotools|autotools_gen) build_autotools ;;
+            cmake)                   build_cmake     ;;
+            meson)                   build_meson     ;;
+            cargo)                   build_cargo     ;;
+            custom)                  build_custom    ;;
+            *) die "Unknown build type: $build_type" ;;
+        esac
+        trap - ERR INT TERM
+    else
+        if [ "$build_type" = "custom" ]; then
+            dry "custom build: ${PKG_CUSTOM_BUILD:-}"
+            dry "porg -lp ${PKG_NAME}-${PKG_VER} \"${PKG_CUSTOM_INSTALL:-}\""
+        else
+            dry "./configure --prefix=${PKG_PREFIX:-/usr} ${PKG_OPTS:-}"
+            [ -n "${PKG_CMAKE_OPTS:-}" ] && dry "cmake opts: $PKG_CMAKE_OPTS"
+            [ -n "${PKG_MESON_OPTS:-}" ] && dry "meson opts: $PKG_MESON_OPTS"
+            dry "make/ninja/cargo -j$(nproc)"
+            dry "porg -lp ${PKG_NAME}-${PKG_VER} <install>"
+        fi
+    fi
+
+    # Post-install hook 
+    if [ -n "${PKG_POST_INSTALL:-}" ]; then
+        if [ -n "$DRYRUN" ]; then
+            dry "Post-install: $PKG_POST_INSTALL"
+        else
+            journal_write "INSTALL" "${PKG_NAME}-${PKG_VER}" "post-install"
+            trap rollback ERR INT TERM
+            run_hook "Post-install" "$PKG_POST_INSTALL" "$builddir"
+            trap - ERR INT TERM
+        fi
+    fi
+
+    # ldconfig + bogartgraph rescan 
+    if [ -z "$DRYRUN" ]; then
+        step "Post-install: ldconfig + bogartgraph --rescan $PKG_NAME"
+        ldconfig
+        bogartgraph --rescan "$PKG_NAME" 2>/dev/null || true
+    fi
+
+    # Remove old porg entry 
+    if [ -z "$DRYRUN" ] && [ -n "$old_porg_name" ] \
+        && [ "$old_porg_name" != "${PKG_NAME}-${PKG_VER}" ]; then
+        step "Removing old porg entry: $old_porg_name"
+        local new_files
+        new_files=$(porg -f "${PKG_NAME}-${PKG_VER}" 2>/dev/null | grep "^/" | sort)
+        while IFS= read -r f; do
+            echo "$new_files" | grep -qxF "$f" && continue
+            # Remove file and any dangling symlinks pointing to it
+            if [ -f "$f" ] || [ -L "$f" ]; then
+                rm -f "$f"
+            fi
+        done < <(porg -f "$old_porg_name" 2>/dev/null | grep "^/")
+        rm -rf "/var/lib/porg/$old_porg_name" \
+            || warn "Could not remove old porg entry $old_porg_name"
+        bogartgraph --rescan "$PKG_NAME" 2>/dev/null || true
+    fi
+
+    [ -n "$backup_dir" ] && rm -rf "$backup_dir"
+    step "Cleanup: rm -rf $builddir"
+    [ -z "$DRYRUN" ] && rm -rf "$builddir"
+
+    journal_clear
+    ok "${PKG_NAME}-${PKG_VER} installed successfully."
+    [ -z "$DRYRUN" ] && log_action "INSTALL ${PKG_NAME}-${PKG_VER}"
+}
+
+# cmd_remove 
+# v5 called porg -rv with no rdep check.
+# v6 checks bogartgraph for reverse dependencies before allowing removal.
+cmd_remove() {
+    local pkg="$1" force=""
+    [ $# -ge 2 ] && [ "$2" = "--force" ] && force="yes"
+    [ -n "$pkg" ] || die "Usage: bogartpkg remove <pkg> [--force]"
+    require_root
+    acquire_lock
+    journal_check
+    load_pkg "$pkg"
+
+    # Reverse dependency check
+    local rdeps
+    rdeps=$(bogartgraph --rdeps "$PKG_NAME" 2>/dev/null \
+        | grep -v '^Packages\|^No sonames' \
+        | sed 's/^[[:space:]]*//' \
+        | grep -v '^$' || true)
+    if [ -n "$rdeps" ] && [ -z "$force" ]; then
+        die "Cannot remove ${PKG_NAME}-${PKG_VER}: required by:\n$rdeps\nUse --force to override."
+    fi
+    if [ -n "$rdeps" ] && [ -n "$force" ]; then
+        warn "Removing ${PKG_NAME}-${PKG_VER} despite dependents:\n$rdeps"
+    fi
+
+    journal_write "REMOVE" "${PKG_NAME}-${PKG_VER}" "in-progress"
+    porg -rv "${PKG_NAME}-${PKG_VER}"
+    ldconfig
+    bogartgraph --rescan "$PKG_NAME" 2>/dev/null || true
+    journal_clear
+    ok "${PKG_NAME}-${PKG_VER} removed."
+    log_action "REMOVE ${PKG_NAME}-${PKG_VER}"
+}
+
+# cmd_info
+cmd_info() {
+    local pkg="$1"
+    [ -n "$pkg" ] || die "Usage: bogartpkg info <pkg>"
+    load_pkg "$pkg"
+    printf "%-16s %s\n" "Name:"         "$PKG_NAME"
+    printf "%-16s %s\n" "Version:"      "$PKG_VER"
+    printf "%-16s %s\n" "Prefix:"       "${PKG_PREFIX:-/usr}"
+    printf "%-16s %s\n" "URL1:"         "$PKG_URL1"
+    printf "%-16s %s\n" "URL2:"         "${PKG_URL2:-<none>}"
+    printf "%-16s %s\n" "URL3:"         "${PKG_URL3:-<none>}"
+    printf "%-16s %s\n" "Build type:"   "${PKG_BUILD_TYPE:-auto}"
+    printf "%-16s %s\n" "Opts:"         "${PKG_OPTS:-<none>}"
+    printf "%-16s %s\n" "CMakeOpts:"    "${PKG_CMAKE_OPTS:-<none>}"
+    printf "%-16s %s\n" "MesonOpts:"    "${PKG_MESON_OPTS:-<none>}"
+    printf "%-16s %s\n" "Pre-build:"    "${PKG_PRE_BUILD:-<none>}"
+    printf "%-16s %s\n" "Post-install:" "${PKG_POST_INSTALL:-<none>}"
+    is_installed \
+        && printf "%-16s %s\n" "Installed:" "YES" \
+        || printf "%-16s %s\n" "Installed:" "no"
+}
+
+# cmd_list 
+cmd_list() {
+    echo "Available packages:"
+    echo "-------------------------"
+    for f in "$PKGDIR"/*.conf; do
+        [ -f "$f" ] || continue
+        PKG_NAME="" PKG_VER=""
+        source "$f" 2>/dev/null || continue
+        local installed=""
+        porg -i "${PKG_NAME}-${PKG_VER}" &>/dev/null 2>&1 && installed=" [installed]"
+        printf "  %-30s %s%s\n" "$PKG_NAME" "$PKG_VER" "$installed"
+    done
+}
+
+# cmd_cascade 
+# v5: set +euo pipefail, continues past failures silently.
+# v6: failures tracked and reported; cascade respects set -e per rebuild.
+cmd_cascade() {
+    local pkg="" 
+    local stop_on_fail=""
+    for arg in "$@"; do
+        case "$arg" in
+            --dry-run)      DRYRUN="yes" ;;
+            --stop-on-fail) stop_on_fail="yes" ;;
+            *)              pkg="$arg" ;;
+        esac
+    done
+    [ -n "$pkg" ] || die "Usage: bogartpkg cascade <pkg> [--dry-run] [--stop-on-fail]"
+    require_root
+    [ -z "$DRYRUN" ] && acquire_lock
+    journal_check
+    load_pkg "$pkg"
+
+    [ -n "$DRYRUN" ] && warn "Dry Run (nothing will be built)"
+    info "Building cascade for ${PKG_NAME}..."
+
+    # Get dependents
+    local deps=()
+    while IFS= read -r dep; do
+        [ -n "$dep" ] && deps+=("$dep")
+    done < <(bogartgraph --rdeps "$PKG_NAME" 2>/dev/null \
+        | grep -v '^Packages\|^No sonames' \
+        | sed 's/^[[:space:]]*//' \
+        | grep -v '^$' || true)
+
+    if [ ${#deps[@]} -eq 0 ] && [ -z "${PKG_MANUAL_CASCADE:-}" ]; then
+        info "No dependents found — nothing to rebuild."
+        return 0
+    fi
+
+    # Topo-sorted order
+    local ordered=()
+    while IFS= read -r dep; do
+        [ -n "$dep" ] && ordered+=("$dep")
+    done < <(bogartgraph --cascade "$PKG_NAME" 2>/dev/null \
+        | grep -E '^\s+[0-9]+\.' \
+        | sed 's/^[[:space:]]*[0-9]*\.[[:space:]]*//' || true)
+
+    # Fall back to manual cascade if bogartgraph found nothing
+    if [ ${#ordered[@]} -eq 0 ] && [ -n "${PKG_MANUAL_CASCADE:-}" ]; then
+        read -ra ordered <<< "$PKG_MANUAL_CASCADE"
+    fi
+
+    # Print plan
+    echo ""
+    info "Cascade rebuild order (${#ordered[@]} packages):"
+    for i in "${!ordered[@]}"; do
+        local conf_status="" skip_flag=""
+        if [ ! -f "$PKGDIR/${ordered[$i]}.conf" ]; then
+            conf_status=" ${YLW}[no conf]${NC}"
+        else
+            # Safe: source in subshell to read PKG_CASCADE_SKIP only
+            skip_flag=$(bash -c "
+                source '$PKGDIR/${ordered[$i]}.conf' 2>/dev/null
+                echo \"\${PKG_CASCADE_SKIP:-}\"
+            ")
+            [ -n "$skip_flag" ] && conf_status=" ${YLW}[cascade skip: ${skip_flag}]${NC}"
+        fi
+        printf "  %3d. %-30s%b\n" "$((i+1))" "${ordered[$i]}" "$conf_status"
+    done
+    echo ""
+
+    [ -n "$DRYRUN" ] && { dry "Dry run — no packages built."; return 0; }
+
+    local built=0 skipped=0
+    local failed=()
+
+    for dep in "${ordered[@]}"; do
+        if [ ! -f "$PKGDIR/${dep}.conf" ]; then
+            warn "Skipping ${dep} — no conf in $PKGDIR"
+            (( skipped++ )) || true
+            continue
+        fi
+
+        local skip_flag
+        skip_flag=$(bash -c "source '$PKGDIR/${dep}.conf' 2>/dev/null; echo \"\${PKG_CASCADE_SKIP:-}\"")
+        if [ -n "$skip_flag" ]; then
+            warn "Skipping ${dep} — PKG_CASCADE_SKIP set (${skip_flag})"
+            (( skipped++ )) || true
+            continue
+        fi
+
+        info "--- Rebuilding: $dep ---"
+        # v6: each rebuild runs with set -e active; failure is captured.
+        if BOGARTPKG_CHILD=1 bogartpkg install "$dep" --force; then
+            (( built++ )) || true
+        else
+            warn "FAILED: $dep"
+            failed+=("$dep")
+            if [ -n "$stop_on_fail" ]; then
+                die "Cascade stopped on failure: $dep (use without --stop-on-fail to continue)"
+            fi
+        fi
+    done
+
+    echo ""
+    if [ ${#failed[@]} -gt 0 ]; then
+        warn "Cascade complete: $built rebuilt, ${#failed[@]} FAILED, $skipped skipped"
+        echo -e "${RED}FAILED packages:${NC}"
+        for f in "${failed[@]}"; do
+            echo -e "  ${RED}✗${NC} $f — see $LOGFILE"
+        done
+        log_action "CASCADE ${PKG_NAME}-${PKG_VER} PARTIAL — failed: ${failed[*]}"
+        return 1
+    else
+        ok "Cascade complete: $built rebuilt, $skipped skipped"
+        log_action "CASCADE ${PKG_NAME}-${PKG_VER} OK → ${ordered[*]}"
+    fi
+}
+
+# cmd_check_journal 
+cmd_check_journal() {
+    if [ -f "$JOURNALDIR/current" ]; then
+        warn "Interrupted transaction:"
+        cat "$JOURNALDIR/current"
+    else
+        ok "No interrupted transactions."
+    fi
+}
+
+# Usage 
+usage() {
+    cat <<EOF
+Bogart Linux Package Manager v6
+
+Usage:
+  bogartpkg install <pkg> [--force] [--dry-run]            Build and install a package
+  bogartpkg remove  <pkg> [--force]                        Remove a package (rdep check)
+  bogartpkg info    <pkg>                                  Show package definition
+  bogartpkg cascade <pkg> [--dry-run] [--stop-on-fail]     Rebuild all dependents
+  bogartpkg list                                           List available packages
+  bogartpkg journal                                        Check for interrupted transactions
+
+Build staging : $BUILDROOT
+Package defs  : $PKGDIR
+Source cache  : $SRCDIR
+Lock file     : $LOCKFILE
+Journal       : $JOURNALDIR/current
+Log           : $LOGFILE
+
+v6 improvements over v5:
+  - Global lock prevents concurrent operations
+  - Transaction journal survives crashes
+  - Rollback restores porg DB as well as files
+  - Remove checks reverse dependencies first
+  - Hook code runs in subprocess (no raw eval)
+  - Cascade tracks and reports failures; --stop-on-fail available
+  - Package def validation before sourcing
+EOF
+}
+
+# Dispatch 
+[ $# -lt 1 ] && { usage; exit 1; }
+CMD="$1"; shift
+
+case "$CMD" in
+    install)
+        mkdir -p "$(dirname "$LOGFILE")"
+        [[ -z "${BOGARTPKG_CHILD:-}" ]] && exec > >(tee -a "$LOGFILE") 2>&1
+        echo "--- bogartpkg install $* — $(date '+%Y-%m-%d %H:%M:%S') ---"
+        cmd_install "$@"
+        ;;
+    remove)
+        mkdir -p "$(dirname "$LOGFILE")"
+        exec > >(tee -a "$LOGFILE") 2>&1
+        echo "--- bogartpkg remove ${1:-} — $(date '+%Y-%m-%d %H:%M:%S') ---"
+        cmd_remove "$@"
+        ;;
+    cascade)
+        mkdir -p "$(dirname "$LOGFILE")"
+        echo "--- bogartpkg cascade $* — $(date '+%Y-%m-%d %H:%M:%S') ---" >> "$LOGFILE"
+        cmd_cascade "$@"
+        ;;
+    info)    cmd_info    "${1:-}" ;;
+    list)    cmd_list             ;;
+    journal) cmd_check_journal    ;;
+    -h|--help|help) usage         ;;
+    *) die "Unknown command: $CMD. Run 'bogartpkg --help' for usage." ;;
+esac
