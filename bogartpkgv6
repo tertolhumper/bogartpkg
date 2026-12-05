@@ -335,7 +335,7 @@ cmd_install() {
     done
     [ -n "$pkg" ] || die "Usage: bogartpkg install <pkg> [--force] [--dry-run]"
     require_root
-    [ -z "$DRYRUN" ] && acquire_lock
+    [ -z "$DRYRUN" ] && [ -z "${BOGARTPKG_CHILD:-}" ] && acquire_lock
     journal_check
 
     load_pkg "$pkg"
