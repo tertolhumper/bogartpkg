@@ -89,7 +89,7 @@ load_pkg() {
     [ -f "$conf" ] || die "No package definition for '$pkg' (looked in $PKGDIR)"
 
     # Basic validation: no subshell execution patterns in conf
-    if grep -qE '^\s*(\$\(|`|eval |exec |source |\.\ )' "$conf"; then
+    if grep -qE '^[[:space:]]*(\$\(|`|eval |exec |source |\. )' "$conf"; then
         die "Package conf '$conf' contains forbidden constructs (eval/exec/subshell). Refusing to load."
     fi
 
@@ -629,7 +629,7 @@ cmd_cascade() {
     while IFS= read -r dep; do
         [ -n "$dep" ] && ordered+=("$dep")
     done < <(bogartgraph --cascade "$PKG_NAME" 2>/dev/null \
-        | grep -E '^\s+[0-9]+\.' \
+        | grep -E '^[[:space:]]+[0-9]+\.' \
         | sed 's/^[[:space:]]*[0-9]*\.[[:space:]]*//' || true)
 
     # Fall back to manual cascade if bogartgraph found nothing
