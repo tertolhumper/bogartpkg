@@ -510,7 +510,11 @@ cmd_install() {
     [ -z "$DRYRUN" ] && rm -rf "$builddir"
 
     journal_clear
-    ok "${PKG_NAME}-${PKG_VER} installed successfully."
+    if [ -n "$DRYRUN" ]; then
+        ok "Dry run completed successfully."
+    else
+        ok "${PKG_NAME}-${PKG_VER} installed successfully."
+    fi
     [ -z "$DRYRUN" ] && log_action "INSTALL ${PKG_NAME}-${PKG_VER}"
 }
 
