@@ -113,6 +113,7 @@ static const Map ARCHMAP[] = {
     {"zabbix-agent",     "zabbix"},
     {"gst-plugins-bad",  "gstreamer"},
     {"slang-bin",        "shader-slang"},
+    {"date", 		 "chrono-date"},
     {NULL, NULL}
 };
 
