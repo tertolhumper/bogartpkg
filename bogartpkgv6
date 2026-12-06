@@ -664,7 +664,7 @@ cmd_cascade() {
     for dep in "${ordered[@]}"; do
         if [ ! -f "$PKGDIR/${dep}.conf" ]; then
             warn "Skipping ${dep} — no conf in $PKGDIR"
-            (( skipped++ )) || true
+            skipped=$(( skipped + 1 ))
             continue
         fi
 
@@ -672,14 +672,14 @@ cmd_cascade() {
         skip_flag=$(bash -c "source '$PKGDIR/${dep}.conf' 2>/dev/null; echo \"\${PKG_CASCADE_SKIP:-}\"")
         if [ -n "$skip_flag" ]; then
             warn "Skipping ${dep} — PKG_CASCADE_SKIP set (${skip_flag})"
-            (( skipped++ )) || true
+            skipped=$(( skipped + 1 ))
             continue
         fi
 
         info "--- Rebuilding: $dep ---"
         # v6: each rebuild runs with set -e active; failure is captured.
         if BOGARTPKG_CHILD=1 bogartpkg install "$dep" --force; then
-            (( built++ )) || true
+            built=$(( built + 1 ))
         else
             warn "FAILED: $dep"
             failed+=("$dep")
