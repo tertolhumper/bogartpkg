@@ -3,7 +3,7 @@
 export PKG_CONFIG_PATH="/usr/lib/pkgconfig:/usr/lib64/pkgconfig:/usr/local/lib/pkgconfig:/usr/share/pkgconfig"
 export PATH="$PATH:/usr/local/go/bin"
 export CMAKE_PREFIX_PATH="/opt/qt6:/opt/qt5"
-set -euo pipefail
+set -Eeuo pipefail
 
 PKGDIR="/etc/bogartpkg/packages.d"
 BUILDROOT="/var/tmp/bogartpkg"
