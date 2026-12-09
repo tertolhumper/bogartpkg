@@ -114,6 +114,10 @@ static const Map ARCHMAP[] = {
     {"gst-plugins-bad",  "gstreamer"},
     {"slang-bin",        "shader-slang"},
     {"date", 		 "chrono-date"},
+    {"h11", 		 "python-h11"},
+    {"httpcore",         "python-httpcore"},
+    {"httpx", 		 "python-httpx"},
+    {"idna", 		 "python-idna"},
     {NULL, NULL}
 };
 
