@@ -2,7 +2,7 @@
 
 A source-based package management ecosystem for Bogart Linux. A custom
 LFS/BLFS-based rolling Linux distribution built entirely from source.
-Includes a source-based package builder, a version tracker for 492
+Includes a source-based package builder, a version tracker for 499
 packages, and a bidirectional dependency graph tool built in C.
 
 ## Features
@@ -60,7 +60,7 @@ Outdated package report
 - graphviz (optional)
 
 ## check-updates
-Version tracker for 492 packages across Arch Linux API, GitHub releases, 
+Version tracker for 499 packages across Arch Linux API, GitHub releases, 
 and BLFS sources. Written in C with libcurl for parallel fetching.
 
 Stable: main.c catalog.c parse.c archdb.c deps.c
@@ -77,14 +77,14 @@ Package builder & installer. Supports autotools, cmake, meson, cargo,
 and custom build types. Tracks installed files via porg with 3-URL
 fallback downloads and automatic dependency graph updates on install.
 
-Stable: bogartpkgv6
+Stable: bogartpkgv5a
 
 ``` 
-install -m 755 bogartpkgv6 /usr/sbin/bogartpkg
+install -m 755 bogartpkgv5a /usr/sbin/bogartpkg
 
 ```
 ## bogartpkg conf 
-Total confs : 492
+Total confs : 499
 
 Directory
 ```
