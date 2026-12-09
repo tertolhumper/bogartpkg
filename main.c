@@ -420,14 +420,14 @@ int main(void) {
         else             { pkgs[i].status = ST_OUTDATED;  bno++; }
     }
 
-    printf("\n" CYAN BOLD "Package(s) not found Arch Repo API (Needs ARCHMAP/SKIP)\n" NC);
+    printf("\n" CYAN BOLD "Arch Repository Mapping\n" NC);
     int any1 = 0;
     for (int i = 0; i < np; i++) {
         if (pkgs[i].status != ST_NOTFOUND || pkgs[i].cat != CAT_TRACK) continue;
         printf(YELLOW "~" NC " %-20s (queried: %s)\n", pkgs[i].name, pkgs[i].arch);
         any1 = 1;
     }
-    if (!any1) printf(GREEN "None\n" NC);
+    if (!any1) printf(GREEN "All packages resolved successfully.\n" NC);
     printf("\n" CYAN "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" NC);
     printf("Arch:     " RED "%3d outdated" NC " | " GREEN "%3d current" NC " | " BLUE "%3d ahead" NC
            " | " CYAN "%3d not found" NC " | " DIM "%3d skipped\n" NC,

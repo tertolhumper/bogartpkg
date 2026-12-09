@@ -47,7 +47,7 @@ check-updates
     │  Arch Linux API 
     │  GitHub Releases / Tags / Refs
     │  Hyprland + BLFS sources
-    │  parallel fetch via libcurl multi (PARALLEL=3)
+    │  parallel fetch via libcurl multi (PARALLEL=2)
     ▼
 Outdated package report
     Arch | Hyprland | BLFS
@@ -69,7 +69,6 @@ Compilation
 ```
 make
 make install
-install -m 755 check-updates /usr/sbin/check-updates
 ```
 
 ## bogartpkg

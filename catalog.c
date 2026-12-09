@@ -74,6 +74,7 @@ static const GHMap GHMAP[] = {
     {"glm",                 "g-truc/glm"},
     {"wlroots",             "swaywm/wlroots"},
     {"re",                  "google/re2"},
+    {"hyprlock",            "hyprwm/hyprlock"},
     {NULL, NULL}
 };
 
@@ -136,7 +137,8 @@ static const CatEntry CATALOG[] = {
     {"aquamarine",          CAT_HYPRLAND},
     {"hyprland",            CAT_HYPRLAND},
     {"hyprland-guiutils",   CAT_HYPRLAND},
-    {"hyprtoolkit",         CAT_HYPRLAND},
+    {"hyprlock",            CAT_HYPRLAND},
+	{"hyprtoolkit",         CAT_HYPRLAND},
     {"iniparser",           CAT_HYPRLAND},
     {"hyprpaper",           CAT_HYPRLAND},
     {"hyprland-protocols",  CAT_HYPRLAND},

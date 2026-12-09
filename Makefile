@@ -13,7 +13,7 @@ $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 install: $(TARGET)
-	install -m755 $(TARGET) /usr/sbin/check-updates
+	install -m755 $(TARGET) /usr/sbin/bogart-updates
 
 clean:
 	rm -f $(OBJS) $(TARGET)
