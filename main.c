@@ -226,11 +226,10 @@ int main(void) {
 
     int n_track = 0, n_hypr = 0, n_blfs = 0, n_skip = 0;
     for (int i = 0; i < np; i++) {
-        if (pkgs[i].cat == CAT_TRACK) n_track++;
-        if (pkgs[i].cat == CAT_HYPRLAND && pkgs[i].status != ST_SKIP) n_hypr++;
-        if (pkgs[i].cat == CAT_BLFS && pkgs[i].status != ST_SKIP) n_blfs++;
-        if (pkgs[i].cat == CAT_LFS || pkgs[i].cat == CAT_XORG ||
-            pkgs[i].cat == CAT_TOOLCHAIN || pkgs[i].cat == CAT_NOISE) n_skip++;
+        if (pkgs[i].status == ST_SKIP) n_skip++;
+        else if (pkgs[i].cat == CAT_TRACK) n_track++;
+        else if (pkgs[i].cat == CAT_HYPRLAND) n_hypr++;
+        else if (pkgs[i].cat == CAT_BLFS) n_blfs++;
     }
     printf(CYAN "Tracking %d Arch | %d Hyprland | %d BLFS Packages \n\n" NC,
         n_track, n_hypr, n_blfs);
@@ -253,9 +252,10 @@ int main(void) {
             if (!v) continue;
             snprintf(pkgs[i].got, MAX_LEN, "%.*s", (int)(MAX_LEN - 1), v);
             pkgs[i].resolved = 1;
-            n_resolved++;
+            if (pkgs[i].cat == CAT_TRACK)
+                n_resolved++;
         }
-        printf(CYAN "Resolved %d from Arch repo db\n" NC, n_resolved);
+        printf(CYAN "Resolved %d Arch-tracked packages\n" NC, n_resolved);
     } else {
         fprintf(stderr, "warning: Arch repo db unavailable, using GitLab API\n");
     }
@@ -376,7 +376,7 @@ int main(void) {
             curl_multi_wait(multi, NULL, 0, 50, &numfds);
         }
     }
-    printf("\r" GREEN "Complete! (%d packages)\n\n" NC, n_total);
+    printf("\r" GREEN "Complete! (%d tracked packages)\n\n" NC, n_total);
 
     for (int i = 0; i < np; i++) {
         if (pkgs[i].got[0] && strcmp(pkgs[i].got, "NOT_FOUND")) {
@@ -386,9 +386,10 @@ int main(void) {
         }
     }
 
-    int no = 0, nc_count = 0, na = 0, nn = 0;
+    int no = 0, nc_count = 0, na = 0, nn = 0, askip = 0;
     for (int i = 0; i < np; i++) {
         if (pkgs[i].cat != CAT_TRACK) continue;
+        if (pkgs[i].status == ST_SKIP) { askip++; continue; }
         if (!pkgs[i].got[0] || !strcmp(pkgs[i].got, "NOT_FOUND"))
             { pkgs[i].status = ST_NOTFOUND; nn++; continue; }
         int c = ver_cmp(pkgs[i].inst, pkgs[i].got);
@@ -430,15 +431,16 @@ int main(void) {
     printf("\n" CYAN "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" NC);
     printf("Arch:     " RED "%3d outdated" NC " | " GREEN "%3d current" NC " | " BLUE "%3d ahead" NC
            " | " CYAN "%3d not found" NC " | " DIM "%3d skipped\n" NC,
-           no, nc_count, na, nn, 0);
+           no, nc_count, na, nn, askip);
     printf("Hyprland: " RED "%3d outdated" NC " | " GREEN "%3d current" NC " | " BLUE "%3d ahead" NC
            " | " CYAN "%3d not found" NC " | " DIM "%3d skipped\n" NC,
            hno, hnc, hna, hnn, hskip);
     printf("BLFS:     " RED "%3d outdated" NC " | " GREEN "%3d current" NC " | " BLUE "%3d ahead" NC
            " | " CYAN "%3d not found" NC " | " DIM "%3d skipped\n\n" NC,
            bno, bnc, bna, bnn, bskip);
-    printf("Skipped:  " DIM "%3d (Xorg/Toolchain/EOL)\n" NC, n_skip);
-    printf("Total:    " BOLD GREEN "%3d packages\n\n" NC, np);
+    printf("Skipped:  " DIM "%3d packages (all excluded categories)\n" NC, n_skip);
+    printf("Total:    " BOLD GREEN "%3d packages (%d tracked + %d skipped)\n\n" NC,
+           np, n_total, n_skip);
     printf(RED "OUTDATED\n" NC);
     int any = 0;
     for (int i = 0; i < np; i++) {

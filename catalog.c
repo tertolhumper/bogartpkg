@@ -123,10 +123,7 @@ static const Map ARCHMAP[] = {
 
 static const CatEntry CATALOG[] = {
     /* TOOLCHAIN */
-    {"gcc",              CAT_TOOLCHAIN},
-    {"glibc",           CAT_TOOLCHAIN},
-    {"binutils",        CAT_TOOLCHAIN},
-    {"clangd",          CAT_TOOLCHAIN},
+
     /* HYPRLAND */
     {"tomlplusplus",        CAT_HYPRLAND},
     {"re",                  CAT_HYPRLAND},
