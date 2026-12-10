@@ -112,4 +112,6 @@ make install
 - Binary package cache
 - Dependency solver
 
-
+## License
+Bogart Linux Package Manager is licensed under the
+[Apache License 2.0](LICENSE).
