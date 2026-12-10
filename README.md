@@ -34,15 +34,15 @@ ELF dependency cache (/var/cache/bogartpkg-graph.db)
     │  PROVIDES → libfoo.so
     │  NEEDS    → libbar.so
     │
+    │  bogartgraph --provides
     │  bogartgraph --rdeps
-    │  bogartgraph --cascade
     ▼
 bogartpkg cascade <pkg>
     │
     │  rebuild dependents in topological order
     │  continue on failures and report summary
     ▼
-check-updates
+bogart-updates
     │
     │  Arch Linux API 
     │  GitHub Releases / Tags / Refs
@@ -59,13 +59,13 @@ Outdated package report
 - libcurl
 - graphviz (optional)
 
-## check-updates
+## bogart-updates
 Version tracker for 500 packages across Arch Linux API, GitHub releases, 
 and BLFS sources. Written in C with libcurl for parallel fetching.
 
-Stable: main.c catalog.c parse.c archdb.c deps.c
+Sources: main.c catalog.c parse.c deps.c archdb.c
 
-Compilation
+### Build and install
 ```
 make
 make install
@@ -83,7 +83,7 @@ install -m 755 bogartpkgv5a /usr/sbin/bogartpkg
 
 ```
 ## bogartpkg conf 
-Total confs : 500
+Total configs: 500
 
 Directory
 ```
@@ -95,8 +95,7 @@ Bidirectional dependency graph. It scans installed binaries via readelf
 to build PROVIDES/NEEDS relationships. Supports reverse lookup,
 topo-sorted cascade order, and Graphviz dot output.
 
-Compilation 
-
+### Build and install 
 ```
 cd bogartgraph
 make
@@ -108,9 +107,9 @@ make install
 - Package definitions maintained manually
 
 ## Roadmap
-- bogartpkg rewrite in C
+- bogartpkg rewrite in Go
 - Package signature verification
 - Binary package cache
-- Dependency Solver
+- Dependency solver
 
 
