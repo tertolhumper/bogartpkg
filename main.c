@@ -424,7 +424,7 @@ int main(void) {
     int any1 = 0;
     for (int i = 0; i < np; i++) {
         if (pkgs[i].status != ST_NOTFOUND || pkgs[i].cat != CAT_TRACK) continue;
-        printf(YELLOW "~" NC " %-20s (queried: %s)\n", pkgs[i].name, pkgs[i].arch);
+        printf(NC "~" NC " %-20s (queried: %s)\n", pkgs[i].name, pkgs[i].arch);
         any1 = 1;
     }
     if (!any1) printf(GREEN "All packages resolved successfully.\n" NC);
@@ -445,7 +445,7 @@ int main(void) {
     int any = 0;
     for (int i = 0; i < np; i++) {
         if (pkgs[i].status != ST_OUTDATED || pkgs[i].cat != CAT_TRACK) continue;
-        printf(YELLOW "%-23s" NC " installed: " RED "%-13s" NC " arch: " GREEN "%s\n" NC,
+        printf(NC "%-23s" NC " installed: " RED "%-13s" NC " arch: " GREEN "%s\n" NC,
             pkgs[i].name, pkgs[i].inst, pkgs[i].got);
         any = 1;
     }
@@ -454,7 +454,7 @@ int main(void) {
     for (int i = 0; i < np; i++) {
         if (pkgs[i].status != ST_OUTDATED || pkgs[i].cat != CAT_HYPRLAND) continue;
         if (!hany) printf(RED "Hyprland\n" NC);
-        printf(YELLOW "%-23s" NC " installed: " RED "%-13s" NC " github: " GREEN "%s\n" NC,
+        printf(NC "%-23s" NC " installed: " RED "%-13s" NC " github: " GREEN "%s\n" NC,
             pkgs[i].name, pkgs[i].inst, pkgs[i].got);
         hany = 1;
     }
@@ -468,7 +468,7 @@ int main(void) {
             pkgs[i].src_type == SRC_GHTAG    ? "github" :
             pkgs[i].src_type == SRC_GHREFTAG ? "github" :
             pkgs[i].src_type == SRC_GITLAB   ? "gitlab" : "?";
-        printf(YELLOW "%-23s" NC " installed: " RED "%-13s" NC " %s: " GREEN "%s\n" NC,
+        printf(NC "%-23s" NC " installed: " RED "%-13s" NC " %s: " GREEN "%s\n" NC,
             pkgs[i].name, pkgs[i].inst, src_label, pkgs[i].got);
         bany = 1;
     }
