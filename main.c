@@ -231,7 +231,7 @@ int main(void) {
         else if (pkgs[i].cat == CAT_HYPRLAND) n_hypr++;
         else if (pkgs[i].cat == CAT_BLFS) n_blfs++;
     }
-    printf(CYAN "Tracking %d Arch | %d Hyprland | %d BLFS Packages \n\n" NC,
+    printf("Tracking %d Arch | %d Hyprland | %d BLFS Packages \n\n" NC,
         n_track, n_hypr, n_blfs);
     fflush(stdout);
 
@@ -255,7 +255,7 @@ int main(void) {
             if (pkgs[i].cat == CAT_TRACK)
                 n_resolved++;
         }
-        printf(CYAN "Resolved %d Arch-tracked packages\n" NC, n_resolved);
+        printf("Resolved %d Arch-tracked packages\n" NC, n_resolved);
     } else {
         fprintf(stderr, "warning: Arch repo db unavailable, using GitLab API\n");
     }
@@ -347,7 +347,7 @@ int main(void) {
                 pk->headers = NULL;
             }
             active--; done++;
-            printf("\r" CYAN "Fetching %d/%d" NC, done, n_fetch); fflush(stdout);
+            printf("\r" "Fetching %d/%d" NC, done, n_fetch); fflush(stdout);
             while (next < np) {
                 if (pkgs[next].queued || !needs_fetch(&pkgs[next]))
                     { next++; continue; }
@@ -420,7 +420,7 @@ int main(void) {
         else             { pkgs[i].status = ST_OUTDATED;  bno++; }
     }
 
-    printf("\n" CYAN BOLD "Arch Repository Mapping\n" NC);
+    printf("\n" "Arch Repository Mapping\n" NC);
     int any1 = 0;
     for (int i = 0; i < np; i++) {
         if (pkgs[i].status != ST_NOTFOUND || pkgs[i].cat != CAT_TRACK) continue;
@@ -428,18 +428,18 @@ int main(void) {
         any1 = 1;
     }
     if (!any1) printf(GREEN "All packages resolved successfully.\n" NC);
-    printf("\n" CYAN "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" NC);
+    printf("\n" "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" NC);
     printf("Arch:     " RED "%3d outdated" NC " | " GREEN "%3d current" NC " | " BLUE "%3d ahead" NC
-           " | " CYAN "%3d not found" NC " | " DIM "%3d skipped\n" NC,
+           " | " "%3d not found" NC " | " DIM "%3d skipped\n" NC,
            no, nc_count, na, nn, askip);
     printf("Hyprland: " RED "%3d outdated" NC " | " GREEN "%3d current" NC " | " BLUE "%3d ahead" NC
-           " | " CYAN "%3d not found" NC " | " DIM "%3d skipped\n" NC,
+           " | " "%3d not found" NC " | " DIM "%3d skipped\n" NC,
            hno, hnc, hna, hnn, hskip);
     printf("BLFS:     " RED "%3d outdated" NC " | " GREEN "%3d current" NC " | " BLUE "%3d ahead" NC
-           " | " CYAN "%3d not found" NC " | " DIM "%3d skipped\n\n" NC,
+           " | " "%3d not found" NC " | " DIM "%3d skipped\n\n" NC,
            bno, bnc, bna, bnn, bskip);
     printf("Skipped:  " DIM "%3d packages (all excluded categories)\n" NC, n_skip);
-    printf("Total:    " BOLD GREEN "%3d packages (%d tracked + %d skipped)\n\n" NC,
+    printf("Total:    " GREEN "%3d packages (%d tracked + %d skipped)\n\n" NC,
            np, n_total, n_skip);
     printf(RED "OUTDATED\n" NC);
     int any = 0;
