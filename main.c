@@ -419,7 +419,6 @@ int main(void) {
         else if (c  > 0) { pkgs[i].status = ST_AHEAD;    bna++; }
         else             { pkgs[i].status = ST_OUTDATED;  bno++; }
     }
-
     printf("\n" "Arch Repository Mapping\n" NC);
     int any1 = 0;
     for (int i = 0; i < np; i++) {

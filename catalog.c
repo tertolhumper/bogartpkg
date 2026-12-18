@@ -37,19 +37,18 @@ static const BlfsSrc BLFSSRC[] = {
     {"tailscale",           SRC_GITHUB,   "tailscale/tailscale",         NULL},
     {"waypaper",            SRC_GITHUB,   "anufrievroman/waypaper",      NULL},
     {"python-chromadb",     SRC_GITHUB,   "chroma-core/chroma",          NULL},
-	/* SRC_GHTAG */
+    /* SRC_GHTAG */
     {"ncpamixer",           SRC_GHTAG,    "fulhax/ncpamixer",            NULL},
     {"ps_mem",              SRC_GHTAG,    "pixelb/ps_mem",               NULL},
-    {"qt6",                 SRC_GHTAG,    "qt/qtbase",                   "v6."},
+    {"qt6",                 SRC_GHTAG,    "qt/qtbase",                  "v6."},
     {"udis86",              SRC_GHTAG,    "vmt/udis86",                  NULL},
     {"porg",                SRC_GHTAG,    "drfiemost/porg",              NULL},
     {"python-ollama",       SRC_GHTAG,    "ollama/ollama-python",        NULL},
-    {"suricata",            SRC_GHTAG,    "OISF/suricata",				 NULL},
-    {"zeek",                SRC_GHTAG,    "zeek/zeek",					 NULL},
-	/* SRC_GHREFTAG */
-    {"go",                  SRC_GHREFTAG, "golang/go",                   "go1."},
+    {"suricata",            SRC_GHTAG,    "OISF/suricata",		 NULL},
+    {"zeek",                SRC_GHTAG,    "zeek/zeek",			 NULL},
+    /* SRC_GHREFTAG */
+    {"go",                  SRC_GHREFTAG, "golang/go",                 "go1."},
     /* SRC_SKIP */
-    {"qt5",                 SRC_SKIP,     NULL,                          NULL},
     {"qrcodegencpp",        SRC_SKIP,     NULL,                          NULL},
     {"xorriso",             SRC_SKIP,     NULL,                          NULL},
     {"usb-modeswitch",      SRC_SKIP,     NULL,                          NULL},
@@ -105,7 +104,6 @@ static const Map ARCHMAP[] = {
     {"fdk-aac",          "libfdk-aac"},
     {"x265",             "x265"},
     {"inih",             "libinih"},
-    {"qt5",              "qt5-base"},
     {"flit-core",        "python-flit-core"},
     {"jinja2",           "python-jinja"},
     {"markupsafe",       "python-markupsafe"},
@@ -140,7 +138,7 @@ static const CatEntry CATALOG[] = {
     {"hyprland",            CAT_HYPRLAND},
     {"hyprland-guiutils",   CAT_HYPRLAND},
     {"hyprlock",            CAT_HYPRLAND},
-	{"hyprtoolkit",         CAT_HYPRLAND},
+    {"hyprtoolkit",         CAT_HYPRLAND},
     {"iniparser",           CAT_HYPRLAND},
     {"hyprpaper",           CAT_HYPRLAND},
     {"hyprland-protocols",  CAT_HYPRLAND},
@@ -174,7 +172,6 @@ static const CatEntry CATALOG[] = {
     {"libapparmor",      CAT_BLFS}, {"nghttp2",            CAT_BLFS},
     {"qt6",              CAT_BLFS}, {"lynis",              CAT_BLFS},
     {"virglrenderer",    CAT_BLFS}, {"kitty",              CAT_BLFS},
-    {"nv-codec-headers", CAT_BLFS}, {"qt5",                CAT_BLFS},
     {"yaml-cpp",         CAT_BLFS}, {"ncpamixer",          CAT_BLFS},
     {"ironbar",          CAT_BLFS}, {"rofi-wayland",       CAT_BLFS},
     {"waypaper",         CAT_BLFS}, {"swww",               CAT_BLFS},
@@ -183,10 +180,11 @@ static const CatEntry CATALOG[] = {
     {"tailscale",        CAT_BLFS}, {"shadow",             CAT_BLFS},
     {"bochs",            CAT_BLFS}, {"nvidia-vaapi-driver",CAT_BLFS},
     {"usb-modeswitch",   CAT_BLFS}, {"rusty-psn",          CAT_BLFS},
-    {"sudo", 		     CAT_BLFS}, {"android-studio",     CAT_BLFS},
+    {"sudo", 		 CAT_BLFS}, {"android-studio",     CAT_BLFS},
     {"python-chromadb",  CAT_BLFS}, {"python-ollama",      CAT_BLFS},
     {"qrcodegencpp",     CAT_BLFS}, {"suricata",           CAT_BLFS},
-    {"zeek",             CAT_BLFS}, {"wazuh-agent",	       CAT_BLFS},
+    {"nv-codec-headers", CAT_BLFS}, {"zeek",               CAT_BLFS}, 
+    {"wazuh-agent",	 CAT_BLFS},
     {NULL, 0}
 };
 

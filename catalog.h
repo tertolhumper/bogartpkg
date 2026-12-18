@@ -1,7 +1,7 @@
 #ifndef CATALOG_H
 #define CATALOG_H
 
-#define MAX_PACKAGES 512
+#define MAX_PACKAGES 1024
 #define MAX_LEN      256
 #define PARALLEL     2
 #define USERAGENT    "BogartLinux-check-updates/10.0"
