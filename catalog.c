@@ -44,6 +44,8 @@ static const BlfsSrc BLFSSRC[] = {
     {"udis86",              SRC_GHTAG,    "vmt/udis86",                  NULL},
     {"porg",                SRC_GHTAG,    "drfiemost/porg",              NULL},
     {"python-ollama",       SRC_GHTAG,    "ollama/ollama-python",        NULL},
+    {"suricata",            SRC_GHTAG,    "OISF/suricata",				 NULL},
+    {"zeek",                SRC_GHTAG,    "zeek/zeek",					 NULL},
 	/* SRC_GHREFTAG */
     {"go",                  SRC_GHREFTAG, "golang/go",                   "go1."},
     /* SRC_SKIP */
@@ -183,8 +185,8 @@ static const CatEntry CATALOG[] = {
     {"usb-modeswitch",   CAT_BLFS}, {"rusty-psn",          CAT_BLFS},
     {"sudo", 		     CAT_BLFS}, {"android-studio",     CAT_BLFS},
     {"python-chromadb",  CAT_BLFS}, {"python-ollama",      CAT_BLFS},
-    {"qrcodegencpp",     CAT_BLFS},
-	{"wazuh-agent",	     CAT_BLFS},
+    {"qrcodegencpp",     CAT_BLFS}, {"suricata",           CAT_BLFS},
+    {"zeek",             CAT_BLFS}, {"wazuh-agent",	       CAT_BLFS},
     {NULL, 0}
 };
 

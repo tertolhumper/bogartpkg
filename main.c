@@ -201,7 +201,7 @@ int main(void) {
                         "https://api.github.com/repos/%s/releases/latest", bs->repo);
                 } else if (bs->src == SRC_GHTAG) {
                     snprintf(pkgs[np].url, sizeof(pkgs[np].url),
-                        "https://api.github.com/repos/%s/tags", bs->repo);
+			"https://api.github.com/repos/%s/tags?per_page=100", bs->repo);
                 } else if (bs->src == SRC_GHREFTAG) {
                     snprintf(pkgs[np].url, sizeof(pkgs[np].url),
                         "https://api.github.com/repos/%s/git/refs/tags", bs->repo);
