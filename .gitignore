@@ -48,6 +48,7 @@ sources.h
 bogartlive-build.sh.save
 main.c.save
 test
+*.bak
 *.o
 check-updates
 check-updatesv*
